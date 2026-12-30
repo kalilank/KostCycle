@@ -1,6 +1,7 @@
 import { useApp } from "../context/store";
 import { categoryAffinity, recommendItems } from "../utils/recommendations";
 import { ProductGrid } from "./UI";
+import { withoutBlocked } from "../utils/marketplace";
 export default function Recommendations({ current }) {
   const { state, viewHistory, interests } = useApp();
   const affinity = categoryAffinity(
@@ -8,7 +9,7 @@ export default function Recommendations({ current }) {
     state.reservations.filter((r) => r.buyerId === state.currentUser?.id),
     state.listings,
   );
-  const items = recommendItems(state.listings, {
+  const items = recommendItems(withoutBlocked(state.listings, state.blocked), {
     current,
     user: state.currentUser,
     affinity,

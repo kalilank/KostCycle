@@ -8,24 +8,49 @@ export const emptyState = () => ({
   reservations: [],
   transactions: [],
   saved: [],
+  blocked: [],
+  reports: [],
   messageMeta: [],
   preferences: null,
 });
 // The 30 s reconcile never downloads photo bytes: listings carry a Storage URL
 // (image_url), and legacy base64 photos are fetched once and cached below.
 export const LISTING_COLUMNS =
-  "id,seller_id,name,category,condition,price,is_free,university,campus,residence,distance,pickup,description,image_index,image_url,status,estimated_weight,created_at,updated_at,is_demo,seed_key,archived_at,archived_by";
+  "id,seller_id,name,category,condition,price,is_free,university,campus,residence,distance,pickup,description,image_index,image_url,image_urls,status,estimated_weight,created_at,updated_at,is_demo,seed_key,archived_at,archived_by";
+// Before 202612300001 is applied there is no image_urls column; fall back so
+// the live site keeps working whichever lands first, the code or the migration.
+const LEGACY_LISTING_COLUMNS = LISTING_COLUMNS.replace(",image_urls", "");
+export const MAX_PHOTOS = 5;
+export const REPORT_REASONS = [
+  ["scam", "Scam or asking for payment up front"],
+  ["prohibited", "Prohibited or unsafe item"],
+  ["misleading", "Misleading photos or description"],
+  ["harassment", "Rude, threatening or harassing"],
+  ["no_show", "Did not show up for pickup"],
+  ["other", "Something else"],
+];
 const legacyImages = new Map(); // `${id}:${updated_at}` → data URL
 export const mapProfile = (row) => ({ ...row });
-export const mapListing = (row, legacyImage) => ({
-  ...row,
-  sellerId: row.seller_id,
-  imageIndex: row.image_index,
-  image: row.image_url || row.image_data || legacyImage?.(row) || null,
+// All seller photos in display order; the first is the cover used on cards.
+export function listingImages(row, legacyImage) {
+  if (Array.isArray(row.image_urls) && row.image_urls.length)
+    return row.image_urls.slice(0, MAX_PHOTOS);
+  const single = row.image_url || row.image_data || legacyImage?.(row) || null;
+  return single ? [single] : [];
+}
+export const mapListing = (row, legacyImage) => {
+  const images = listingImages(row, legacyImage);
+  return {
+    ...row,
+    sellerId: row.seller_id,
+    imageIndex: row.image_index,
+    images,
+    image: images[0] || null,
   price: Number(row.price),
-  estimatedWeight: Number(row.estimated_weight),
-  createdAt: row.created_at,
-});
+    estimatedWeight: Number(row.estimated_weight),
+    createdAt: row.created_at,
+  };
+};
 export const mapReservation = (row, codes = []) => ({
   ...row,
   listingId: row.listing_id,
@@ -51,6 +76,8 @@ export function readableError(error) {
     return "Database setup is incomplete. Run the files in supabase/migrations in order (see docs/NEW_SUPABASE_PROJECT.md), then Retry.";
   if (error?.code === "42501")
     return "You do not have permission for this action. Check your account and the database migration.";
+  if (error?.code === "23505" && /report/i.test(error?.message || ""))
+    return "You have already reported this. An admin will review it.";
   if (error?.code === "23505")
     return "This item was already reserved. Refresh to see its current status.";
   return (
@@ -98,6 +125,23 @@ async function legacyImageLookup() {
   }
   return (row) => legacyImages.get(`${row.id}:${row.updated_at}`) || null;
 }
+async function fetchListings() {
+  try {
+    return await allRows("listings", LISTING_COLUMNS);
+  } catch (error) {
+    if (!["42703", "PGRST204"].includes(error?.code)) throw error;
+    return allRows("listings", LEGACY_LISTING_COLUMNS);
+  }
+}
+// Tables added by 202612300001 read as empty until that migration is applied.
+async function optionalRows(table, columns) {
+  try {
+    return await allRows(table, columns);
+  } catch (error) {
+    if (["PGRST205", "42P01"].includes(error?.code)) return [];
+    throw error;
+  }
+}
 export async function fetchMarketplace(userId) {
   const [
     listings,
@@ -108,8 +152,10 @@ export async function fetchMarketplace(userId) {
     codes,
     messageMeta,
     preferences,
+    blocks,
+    reports,
   ] = await Promise.all([
-    allRows("listings", LISTING_COLUMNS),
+    fetchListings(),
     legacyImageLookup(),
     allRows("profiles"),
     userId ? allRows("reservations") : [],
@@ -129,6 +175,9 @@ export async function fetchMarketplace(userId) {
           .maybeSingle()
           .then(check)
       : null,
+    // Only my own blocks (RLS). Reports: my own, or every report for admins.
+    userId ? optionalRows("user_blocks", "blocker_id,blocked_id") : [],
+    userId ? optionalRows("reports") : [],
   ]);
   const mappedReservations = reservations.map((row) =>
     mapReservation(row, codes),
@@ -147,6 +196,10 @@ export async function fetchMarketplace(userId) {
       (row) => row.status === "COMPLETED",
     ),
     saved: saved.map((row) => row.listing_id),
+    blocked: blocks
+      .filter((row) => row.blocker_id === userId)
+      .map((row) => row.blocked_id),
+    reports,
     messageMeta,
     preferences: preferences?.interests ?? null,
   };
@@ -162,13 +215,20 @@ export function listingPayload(listing) {
     pickup: listing.pickup,
     description: listing.description.trim(),
     image_index: listing.imageIndex ?? 0,
-    // New photos live in Storage; base64 is kept only for older listings.
-    image_url: listing.image_url || null,
-    image_data:
-      !listing.image_url &&
-      typeof listing.image === "string" &&
-      listing.image.startsWith("data:")
-        ? listing.image
-        : null,
+    ...photoPayload(listing.images ?? (listing.image ? [listing.image] : [])),
+  };
+}
+// New photos live in Storage (image_urls, first = cover). A base64 photo is
+// only kept for older listings, and only when it is the sole photo.
+export function photoPayload(images, { withList = true } = {}) {
+  const urls = images.filter(
+    (src) => typeof src === "string" && /^https?:\/\//.test(src),
+  );
+  const inline =
+    !urls.length && images.find((src) => String(src).startsWith("data:"));
+  return {
+    ...(withList ? { image_urls: urls.slice(0, MAX_PHOTOS) } : {}),
+    image_url: urls[0] || null,
+    image_data: inline || null,
   };
 }

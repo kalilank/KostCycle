@@ -88,3 +88,13 @@ export const blobToDataUrl = (blob) =>
     reader.onerror = () => reject(new Error("That photo could not be read."));
     reader.readAsDataURL(blob);
   });
+
+/** Turns an inline data: URL (older listings) back into a Blob for upload. */
+export function dataUrlToBlob(dataUrl) {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(
+    String(dataUrl),
+  );
+  if (!match) throw new Error("That older photo could not be read.");
+  const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: match[1] });
+}

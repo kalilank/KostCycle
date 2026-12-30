@@ -42,7 +42,10 @@ const real = {
   is_demo: false,
   status: "AVAILABLE",
   name: "Desk lamp for a real pickup (QA only)",
+  // Several seller photos, to exercise the gallery.
+  images: productPhotos.slice(6, 9).map((photo) => photo.src),
 };
+real.image = real.images[0];
 const pickup = { ...real, id: "pickup", status: "RESERVED" };
 const freePickup = {
   ...pickup,
@@ -82,6 +85,19 @@ export default function Fixture() {
     },
   ]);
   const [notice, setNotice] = useState("");
+  const [blocks, setBlocks] = useState([]);
+  const [reports, setReports] = useState([
+    {
+      id: "r1",
+      reporter_id: "buyer",
+      reported_user_id: "seller",
+      listing_id: "real",
+      reason: "scam",
+      details: "Asked me to transfer the money before meeting.",
+      status: "OPEN",
+      created_at: "2026-12-29T09:30:00Z",
+    },
+  ]);
   const [interests, setInterestsState] = useState(null);
   // In-memory chat so the reservation page can be demoed offline.
   const [messages, setMessages] = useState(() => [
@@ -130,6 +146,10 @@ export default function Fixture() {
     })),
     transactions: reservations.filter((r) => r.status === "COMPLETED"),
     saved: [],
+    blocked: blocks.filter((b) => b.by === viewer).map((b) => b.user),
+    reports: reports.filter(
+      (row) => viewer === "admin" || row.reporter_id === viewer,
+    ),
   };
   async function dispatch(action) {
     if (action.type === "reserve") {
@@ -210,6 +230,48 @@ export default function Fixture() {
         ),
       );
       return;
+    }
+    if (action.type === "report") {
+      const target =
+        action.userId ||
+        listings.find((row) => row.id === action.listingId)?.sellerId;
+      setReports((rows) => [
+        ...rows,
+        {
+          id: "r" + Date.now(),
+          reporter_id: viewer,
+          reported_user_id: target,
+          listing_id: action.listingId || null,
+          reason: action.reason,
+          details: action.details || null,
+          status: "OPEN",
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      return { data: { ok: true, hidden: false } };
+    }
+    if (action.type === "block") {
+      setBlocks((rows) => [...rows, { by: viewer, user: action.userId }]);
+      return { data: 0 };
+    }
+    if (action.type === "unblock") {
+      setBlocks((rows) =>
+        rows.filter((b) => !(b.by === viewer && b.user === action.userId)),
+      );
+      return {};
+    }
+    if (action.type === "resolveReport") {
+      setReports((rows) =>
+        rows.map((row) =>
+          row.id === action.id
+            ? {
+                ...row,
+                status: action.action === "action" ? "ACTIONED" : "DISMISSED",
+              }
+            : row,
+        ),
+      );
+      return {};
     }
     throw Error(
       "Read-only UI fixture. Use real accounts for the hosted acceptance test.",

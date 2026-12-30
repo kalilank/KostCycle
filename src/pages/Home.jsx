@@ -12,12 +12,13 @@ import {
 import { useApp } from "../context/store";
 import { categories } from "../data/catalog";
 import { ProductGrid, ProductImage } from "../components/UI";
+import { withoutBlocked } from "../utils/marketplace";
 import { categoryIcons } from "../components/categoryIcons";
 import Recommendations from "../components/Recommendations";
 
 export default function Home() {
   const { state, interests } = useApp();
-  const nearby = state.listings
+  const nearby = withoutBlocked(state.listings, state.blocked)
     .filter((i) => i.status === "AVAILABLE" && !i.archived_at)
     .sort((a, b) => a.distance - b.distance);
   const heroItem = nearby[0] || {

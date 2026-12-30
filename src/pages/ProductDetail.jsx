@@ -22,7 +22,8 @@ import {
 import BackButton from "../components/BackButton";
 import TransactionSteps from "../components/TransactionSteps";
 import Recommendations from "../components/Recommendations";
-import { productPhoto } from "../data/productPhotos";
+import PhotoGallery from "../components/PhotoGallery";
+import SafetyActions from "../components/SafetyActions";
 import PaymentNote from "../components/PaymentNote";
 
 export default function ProductDetail() {
@@ -61,6 +62,9 @@ export default function ProductDetail() {
     );
   const owner = item.sellerId === state.currentUser?.id;
   const saved = state.saved.includes(item.id);
+  const blocked = state.blocked.includes(item.sellerId);
+  const sellerName =
+    state.profiles.find((p) => p.id === item.sellerId)?.name || "this seller";
   async function confirm(event) {
     event.preventDefault();
     if (busy) return;
@@ -85,10 +89,7 @@ export default function ProductDetail() {
       <BackButton />
       <div className="detail-layout">
         <div>
-          <div className="detail-image">
-            <ProductImage item={item} />
-            <span className="photo-caption">{productPhoto(item).label}</span>
-          </div>
+          <PhotoGallery key={item.id} item={item} />
           <div className="detail-description">
             <h2>Item details</h2>
             <p>{item.description}</p>
@@ -132,6 +133,13 @@ export default function ProductDetail() {
             </div>
           </dl>
           <Seller id={item.sellerId} />
+          {!owner && !item.is_demo && (
+            <SafetyActions
+              userId={item.sellerId}
+              listingId={item.id}
+              name={sellerName}
+            />
+          )}
           {reservation?.status === "RESERVED" ? (
             <div className="reservation-success">
               <h3>
@@ -181,6 +189,10 @@ export default function ProductDetail() {
             <Link className="button primary full" to="/activity">
               Manage your listing <ArrowRight size={18} />
             </Link>
+          ) : blocked ? (
+            <p className="success-panel">
+              You blocked {sellerName}, so you can’t reserve their items.
+            </p>
           ) : !state.currentUser ? (
             <Link className="button primary full" to="/login">
               Sign in to reserve <ArrowRight size={18} />
