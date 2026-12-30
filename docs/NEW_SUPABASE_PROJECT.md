@@ -60,8 +60,9 @@ That one file contains every migration, in this order:
 | 2 | `202610120001_feedback_admin_demo.sql` | admin role, demo flags, moderation |
 | 3 | `202610260001_binus_student_email.sql` | only `@binus.ac.id` emails can sign up |
 | 4 | `202611210001_reservations_chat_images.sql` | cancel + 48 h expiry, buyer/seller chat, `listing-images` photo bucket, private saved interests |
+| 5 | `202612300001_photos_reports_blocks.sql` | up to 5 photos per listing, report a listing or student, block a student, admin report queue |
 
-You can also run the four files one by one in that order. **Run them only
+You can also run the five files one by one in that order. **Run them only
 once**, and never on a project that already has the tables.
 
 Quick checks after running:
@@ -82,7 +83,8 @@ Open **Authentication**.
      inbox, which proves they own the address. Supabase's built-in email
      sender is heavily rate-limited and meant for testing. For real
      students, set up custom SMTP under **Authentication → Emails → SMTP
-     Settings** (for example Resend or Brevo, both have free tiers).
+     Settings**. Step-by-step: [GO_LIVE_UPDATES.md](GO_LIVE_UPDATES.md),
+     step 2.
    - **Off (quick class demo only):** sign-up works instantly, but nobody
      proves they own the BINUS inbox.
 3. **URL Configuration**:

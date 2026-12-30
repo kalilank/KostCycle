@@ -4,6 +4,10 @@ import { useApp } from "../context/store";
 import { EmptyState, Modal, ProductImage, StatusBadge } from "../components/UI";
 import BackButton from "../components/BackButton";
 import { currency } from "../utils/marketplace";
+import { REPORT_REASONS } from "../lib/marketplaceApi";
+
+const reasonLabel = (value) =>
+  REPORT_REASONS.find(([key]) => key === value)?.[1] || value;
 
 export default function Admin() {
   const { state, dispatch, notify, realtimeStatus } = useApp();
@@ -11,6 +15,7 @@ export default function Admin() {
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [resolving, setResolving] = useState("");
   // Route guard is also present in App. Database policies are the actual authority.
   if (state.currentUser?.role !== "admin")
     return (
@@ -35,6 +40,74 @@ export default function Admin() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 12);
   const item = id ? state.listings.find((i) => i.id === id) : null;
+  const name = (userId) =>
+    state.profiles.find((p) => p.id === userId)?.name || "Student";
+  const openReports = state.reports
+    .filter((report) => report.status === "OPEN")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  async function resolve(report, action) {
+    if (resolving) return;
+    setResolving(report.id);
+    try {
+      await dispatch({ type: "resolveReport", id: report.id, action });
+      notify(
+        action === "action"
+          ? report.listing_id
+            ? "Listing archived and report closed."
+            : "Report marked as handled."
+          : "Report dismissed.",
+      );
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      setResolving("");
+    }
+  }
+  function reportRow(report) {
+    const listing = state.listings.find((i) => i.id === report.listing_id);
+    return (
+      <div className="report-row" key={report.id}>
+        <div>
+          <strong>{reasonLabel(report.reason)}</strong>
+          <small>
+            {listing ? (
+              <Link to={`/admin/listing/${listing.id}`}>{listing.name}</Link>
+            ) : (
+              "No listing"
+            )}{" "}
+            · reported user: {name(report.reported_user_id)} · by{" "}
+            {name(report.reporter_id)} ·{" "}
+            {new Date(report.created_at).toLocaleString("en-GB", {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </small>
+          {report.details && <p>“{report.details}”</p>}
+          {listing?.archived_at && !listing.archived_by && (
+            <span className="demo-label">Hidden automatically (3 reports)</span>
+          )}
+        </div>
+        <div className="button-row">
+          <button
+            className="button secondary"
+            disabled={!!resolving}
+            onClick={() => resolve(report, "dismiss")}
+          >
+            Dismiss
+          </button>
+          <button
+            className="button primary"
+            disabled={!!resolving}
+            onClick={() => resolve(report, "action")}
+          >
+            {report.listing_id ? "Archive listing" : "Mark handled"}
+          </button>
+        </div>
+      </div>
+    );
+  }
   function open(target) {
     setError("");
     setPending(target);
@@ -94,6 +167,14 @@ export default function Admin() {
               <p className="small muted">
                 Reserved and completed listings cannot be archived.
               </p>
+              {openReports.some((report) => report.listing_id === item.id) && (
+                <section className="admin-reports">
+                  <h3>Open reports for this listing</h3>
+                  {openReports
+                    .filter((report) => report.listing_id === item.id)
+                    .map(reportRow)}
+                </section>
+              )}
             </div>
           </div>
         ) : (
@@ -101,6 +182,21 @@ export default function Admin() {
         )
       ) : (
         <>
+          <section className="admin-reports">
+            <h2>
+              Open reports <span className="count">{openReports.length}</span>
+            </h2>
+            {openReports.length ? (
+              openReports.map(reportRow)
+            ) : (
+              <p className="small muted">No open reports. All clear.</p>
+            )}
+            <p className="small muted">
+              Dismissing restores a listing that was hidden automatically.
+              To stop a student signing in, ban them in Supabase
+              (Authentication → Users).
+            </p>
+          </section>
           <p className="small muted">
             Real activity only. {state.listings.filter((i) => i.is_demo).length}{" "}
             demo listings excluded from totals.

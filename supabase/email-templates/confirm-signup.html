@@ -1,0 +1,30 @@
+<!--
+  KostCycle "Confirm signup" email. Paste into Supabase:
+  Authentication > Emails > Templates > Confirm signup (Message body, Source).
+  Subject: Confirm your KostCycle account
+  {{ .ConfirmationURL }} is filled in by Supabase. Keep it exactly as written.
+-->
+<div style="margin:0;padding:32px 16px;background:#f7f6f1;font-family:Arial,Helvetica,sans-serif;color:#111">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #dcdcd5;border-radius:6px;padding:32px">
+    <p style="margin:0 0 8px;font-size:12px;letter-spacing:2px;font-weight:bold;color:#6a6a66">KOSTCYCLE</p>
+    <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25">One click and you're in.</h1>
+    <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#333">
+      Confirm this BINUS email to start buying, selling and giving away
+      student essentials with people in your kost and campus.
+    </p>
+    <p style="margin:0 0 28px">
+      <a href="{{ .ConfirmationURL }}"
+         style="display:inline-block;background:#f2b705;color:#111;font-weight:bold;font-size:15px;text-decoration:none;padding:14px 26px;border-radius:4px">
+        Confirm my email
+      </a>
+    </p>
+    <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#6a6a66">
+      The link works once and expires after 24 hours. If it has expired, sign
+      in on KostCycle and press "Resend confirmation email".
+    </p>
+    <p style="margin:0;font-size:13px;line-height:1.6;color:#6a6a66">
+      Didn't sign up? Ignore this email. The account can't be used until
+      someone clicks the link above.
+    </p>
+  </div>
+</div>

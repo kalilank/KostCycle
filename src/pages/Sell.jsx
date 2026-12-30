@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, ImagePlus, Camera, MapPin } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ImagePlus,
+  Camera,
+  MapPin,
+  Star,
+  X,
+} from "lucide-react";
 import { categories, residences, periods } from "../data/catalog";
 import { useApp } from "../context/store";
 import { ProductImage } from "../components/UI";
@@ -8,16 +16,18 @@ import BackButton from "../components/BackButton";
 import {
   blobToDataUrl,
   compressImage,
+  dataUrlToBlob,
   validateSourceImage,
 } from "../utils/images";
+import { MAX_PHOTOS } from "../lib/marketplaceApi";
 
 export default function Sell() {
   const { state, dispatch, notify, uploadImage } = useApp();
   const navigate = useNavigate();
   const { id } = useParams();
   const existing = state.listings.find((item) => item.id === id);
-  const [form, setForm] = useState(
-    existing || {
+  const [form, setForm] = useState(() =>
+    existing ? { ...existing, images: existing.images || [] } : {
       name: "",
       category: "Lamps",
       condition: "Good",
@@ -26,6 +36,7 @@ export default function Sell() {
       description: "",
       pickup: ["Today"],
       imageIndex: 0,
+      images: [],
     },
   );
   const [free, setFree] = useState(existing?.price === 0);
@@ -35,33 +46,79 @@ export default function Sell() {
   function update(key, value) {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
-  // Resize to ~1200 px WebP in the browser, then upload to Supabase Storage.
-  // Without Storage (offline preview) the small WebP is kept inline instead.
+  const photos = form.images;
+  const setPhotos = (next) =>
+    setForm((previous) => ({
+      ...previous,
+      images: typeof next === "function" ? next(previous.images) : next,
+    }));
+  // Resize each photo to ~1200 px WebP in the browser, then upload it to
+  // Supabase Storage. Without Storage (offline preview) it is kept inline.
+  async function store(blob, ext, type) {
+    return uploadImage
+      ? uploadImage(blob, ext, type)
+      : blobToDataUrl(blob);
+  }
   async function upload(event) {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files || [])];
     event.target.value = "";
-    if (!file) return;
-    const problem = validateSourceImage(file);
+    if (!files.length) return;
+    const room = MAX_PHOTOS - photos.length;
+    if (room <= 0) {
+      setError(`You can add up to ${MAX_PHOTOS} photos.`);
+      return;
+    }
+    const chosen = files.slice(0, room);
+    const problem = chosen.map(validateSourceImage).find(Boolean);
     if (problem) {
       setError(problem);
       return;
     }
     setBusy(true);
-    setError("");
+    setError(
+      files.length > room
+        ? `Only the first ${room} photo${room === 1 ? "" : "s"} were added (${MAX_PHOTOS} max).`
+        : "",
+    );
     try {
-      const { blob, type, ext } = await compressImage(file);
-      if (uploadImage) {
-        const url = await uploadImage(blob, ext, type);
-        setForm((previous) => ({ ...previous, image_url: url, image: url }));
-      } else {
-        const data = await blobToDataUrl(blob);
-        setForm((previous) => ({ ...previous, image_url: null, image: data }));
+      for (const file of chosen) {
+        const { blob, type, ext } = await compressImage(file);
+        const src = await store(blob, ext, type);
+        setPhotos((previous) =>
+          previous.length < MAX_PHOTOS ? [...previous, src] : previous,
+        );
       }
     } catch (e) {
       setError(e.message || "That photo could not be used. Try another.");
     } finally {
       setBusy(false);
     }
+  }
+  function movePhoto(index, step) {
+    setPhotos((previous) => {
+      const next = [...previous];
+      const target = index + step;
+      if (target < 0 || target >= next.length) return previous;
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+  // Older listings kept one photo inline; move it to Storage on save so it
+  // can sit alongside new photos.
+  async function storedPhotos() {
+    if (!uploadImage || !photos.some((src) => src.startsWith("data:")))
+      return photos;
+    const out = [];
+    for (const src of photos) {
+      if (!src.startsWith("data:")) {
+        out.push(src);
+        continue;
+      }
+      const blob = dataUrlToBlob(src);
+      const ext = blob.type === "image/webp" ? "webp" : blob.type === "image/png" ? "png" : "jpg";
+      out.push(await uploadImage(blob, ext, blob.type));
+    }
+    return out;
   }
   async function submit(event) {
     event.preventDefault();
@@ -72,11 +129,13 @@ export default function Sell() {
     }
     try {
       setSubmitting(true);
+      const images = await storedPhotos();
       const next = await dispatch({
         type: id ? "update" : "create",
         id,
         listing: {
           ...form,
+          images,
           price: free ? 0 : Number(form.price),
           distance: [150, 380, 620, 800, 950][
             residences.indexOf(form.residence)
@@ -280,41 +339,79 @@ export default function Sell() {
         </div>
         <aside className="photo-section">
           <h2>
-            <Camera size={21} /> Photo (optional)
+            <Camera size={21} /> Photos (optional)
           </h2>
           <ProductImage
-            item={{ ...form, name: form.name || "Listing photo preview" }}
+            item={{
+              ...form,
+              image: photos[0] || null,
+              name: form.name || "Listing photo preview",
+            }}
           />
-          <label className="button secondary full upload-label">
-            <ImagePlus size={18} /> Upload a photo
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={upload}
-            />
-          </label>
+          {photos.length > 0 && (
+            <ol className="photo-strip" aria-label="Your photos, in order">
+              {photos.map((src, index) => (
+                <li key={src.slice(-60) + index}>
+                  <img src={src} alt={`Photo ${index + 1}`} />
+                  {index === 0 && <span className="cover-tag">Cover</span>}
+                  <div className="photo-tools">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={index === 0}
+                      onClick={() => movePhoto(index, -1)}
+                      aria-label={`Move photo ${index + 1} earlier`}
+                    >
+                      <ArrowLeft size={15} />
+                    </button>
+                    {index > 0 && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => movePhoto(index, -index)}
+                        aria-label={`Make photo ${index + 1} the cover`}
+                      >
+                        <Star size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() =>
+                        setPhotos((previous) =>
+                          previous.filter((_, i) => i !== index),
+                        )
+                      }
+                      aria-label={`Remove photo ${index + 1}`}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {photos.length < MAX_PHOTOS && (
+            <label className="button secondary full upload-label">
+              <ImagePlus size={18} />{" "}
+              {photos.length ? "Add more photos" : "Upload photos"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={busy}
+                onChange={upload}
+              />
+            </label>
+          )}
           <p className="small muted">
             {busy
-              ? "Optimising your photo\u2026"
-              : "JPG, PNG or WebP \u00b7 resized to 1200 px"}
+              ? "Optimising your photos\u2026"
+              : `Up to ${MAX_PHOTOS} photos \u00b7 JPG, PNG or WebP \u00b7 resized to 1200 px. The first photo is the cover.`}
             <br />
-            No photo? We’ll use a labelled illustrative photo.
+            Show the front, the back and any marks. No photo? We’ll use a
+            labelled illustrative photo.
           </p>
-          {form.image && (
-            <button
-              type="button"
-              className="text-link"
-              onClick={() =>
-                setForm((previous) => ({
-                  ...previous,
-                  image: null,
-                  image_url: null,
-                }))
-              }
-            >
-              Remove photo
-            </button>
-          )}
         </aside>
       </form>
     </div>

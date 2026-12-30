@@ -26,7 +26,11 @@ export default function ReservationChat({ reservation, counterpartName }) {
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const list = useRef(null);
-  const open = chatOpen(reservation);
+  const other =
+    reservation.buyerId === me ? reservation.sellerId : reservation.buyerId;
+  // Only my own blocks are visible; the server also refuses the other way.
+  const blockedByMe = state.blocked.includes(other);
+  const open = chatOpen(reservation) && !blockedByMe;
   const reservationId = reservation.id;
 
   useEffect(() => {
@@ -66,8 +70,12 @@ export default function ReservationChat({ reservation, counterpartName }) {
       const row = await chatApi.send(reservationId, result.body);
       setMessages((m) => mergeMessages(m, row));
       setDraft("");
-    } catch {
-      setError("Message not sent. Check your connection and try again.");
+    } catch (e) {
+      setError(
+        /row-level security/i.test(e?.message || "")
+          ? "Message not sent: this conversation is closed."
+          : "Message not sent. Check your connection and try again.",
+      );
     } finally {
       setSending(false);
     }
@@ -145,7 +153,11 @@ export default function ReservationChat({ reservation, counterpartName }) {
           </button>
         </form>
       ) : (
-        <p className="small muted">This conversation is closed.</p>
+        <p className="small muted">
+          {blockedByMe
+            ? "You blocked this student, so messaging is off."
+            : "This conversation is closed."}
+        </p>
       )}
       {draft.length > MAX_MESSAGE - 100 && (
         <p className="small muted chat-count">
