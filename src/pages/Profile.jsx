@@ -1,4 +1,5 @@
 import { useState } from "react";
+import BlockedList from "../components/BlockedList";
 import { Link } from "react-router-dom";
 import { Heart, Leaf, ShieldCheck, LogOut, Sparkles } from "lucide-react";
 import { useApp } from "../context/store";
@@ -85,6 +86,7 @@ export default function Profile() {
           {busy ? "Saving…" : "Save profile"}
         </button>
       </form>
+      <BlockedList />
       <button
         className="text-link signout"
         disabled={busy}

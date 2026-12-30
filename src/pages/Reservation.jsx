@@ -4,6 +4,7 @@ import { Clock, XCircle } from "lucide-react";
 import { useApp } from "../context/store";
 import { EmptyState, Modal, ProductImage, StatusBadge } from "../components/UI";
 import ReservationChat from "../components/ReservationChat";
+import SafetyActions from "../components/SafetyActions";
 import { canCancel, endedLabel, timeLeft } from "../utils/reservations";
 import BackButton from "../components/BackButton";
 import TransactionSteps from "../components/TransactionSteps";
@@ -121,6 +122,10 @@ function PickupDetail({ id }) {
                 {buyer ? "Seller" : "Buyer"}:{" "}
                 <strong>{counterpart?.name ?? "Student"}</strong>
               </p>
+              <SafetyActions
+                userId={buyer ? reservation.sellerId : reservation.buyerId}
+                name={counterpart?.name ?? "this student"}
+              />
               <dl className="item-facts">
                 <div>
                   <dt>Pickup location</dt>

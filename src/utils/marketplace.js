@@ -12,6 +12,11 @@ export const meetup = (item) =>
   item.residence === "Other"
     ? "Residence common area"
     : `${item.residence} lobby`;
+// Listings from sellers you blocked are left out of Browse, Home and suggestions.
+export const withoutBlocked = (listings, blocked = []) =>
+  blocked.length
+    ? listings.filter((item) => !blocked.includes(item.sellerId))
+    : listings;
 export function filterListings(listings, filters) {
   const {
     q = "",

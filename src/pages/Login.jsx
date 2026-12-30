@@ -11,12 +11,27 @@ import {
   studentEmailError,
 } from "../utils/studentEmail";
 
+function linkProblem() {
+  const params = new URLSearchParams(
+    `${window.location.search.slice(1)}&${window.location.hash.slice(1)}`,
+  );
+  const code = params.get("error_code") || params.get("error");
+  if (!code) return "";
+  window.history.replaceState(null, "", window.location.pathname);
+  return /expired|otp/i.test(code)
+    ? "That confirmation link has expired or was already used. Sign in below: if your email still needs confirming, you can ask for a new link."
+    : params.get("error_description")?.replace(/\+/g, " ") ||
+        "That link could not be used. Please try again.";
+}
+
 export default function Login() {
   const { state, interests } = useApp();
   const [signup, setSignup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  // A confirmation link that failed (expired or already used) comes back
+  // to /login with the reason in the URL; explain it instead of failing quietly.
+  const [error, setError] = useState(linkProblem);
   // Address awaiting confirmation, so the student can request a new link.
   const [pendingEmail, setPendingEmail] = useState("");
   // First sign-in without saved (or skipped) interests goes to onboarding once.

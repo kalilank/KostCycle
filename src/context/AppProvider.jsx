@@ -34,6 +34,7 @@ export default function AppProvider({ children }) {
   const request = useRef(0);
   const lastExpiry = useRef(0);
   const userId = session?.user?.id || null;
+  const isAdmin = state.currentUser?.role === "admin";
   const [histories, setHistories] = useState({});
   const historyKey = userId || "guest";
   const viewHistory = histories[historyKey] || readViews(userId);
@@ -172,6 +173,8 @@ export default function AppProvider({ children }) {
       "reservations",
       "saved_items",
       "reservation_messages",
+      // New reports stream live to admins only (others just see their own).
+      ...(isAdmin ? ["reports"] : []),
     ]) {
       channel.on(
         "postgres_changes",
@@ -195,7 +198,7 @@ export default function AppProvider({ children }) {
       window.removeEventListener("online", reconcile);
       supabase.removeChannel(channel);
     };
-  }, [refresh, session, userId]);
+  }, [refresh, session, userId, isAdmin]);
   async function dispatch(action) {
     if (!supabase) throw new Error(configurationError);
     if (!userId) throw new Error("Sign in to use this feature.");
@@ -204,27 +207,35 @@ export default function AppProvider({ children }) {
     try {
       if (action.type === "logout") {
         result = await supabase.auth.signOut({ scope: "local" });
-      } else if (action.type === "create") {
-        result = await supabase
-          .from("listings")
-          .insert({
-            ...listingPayload(action.listing),
-            seller_id: userId,
-            university: state.currentUser.university,
-            campus: state.currentUser.campus,
-          })
-          .select()
-          .single();
-        if (result.data) listing = mapListing(result.data);
-      } else if (action.type === "update") {
-        result = await supabase
-          .from("listings")
-          .update(listingPayload(action.listing))
-          .eq("id", action.id)
-          .eq("seller_id", userId)
-          .eq("status", "AVAILABLE")
-          .select()
-          .single();
+      } else if (action.type === "create" || action.type === "update") {
+        const write = (payload) =>
+          action.type === "create"
+            ? supabase
+                .from("listings")
+                .insert({
+                  ...payload,
+                  seller_id: userId,
+                  university: state.currentUser.university,
+                  campus: state.currentUser.campus,
+                })
+                .select()
+                .single()
+            : supabase
+                .from("listings")
+                .update(payload)
+                .eq("id", action.id)
+                .eq("seller_id", userId)
+                .eq("status", "AVAILABLE")
+                .select()
+                .single();
+        const payload = listingPayload(action.listing);
+        result = await write(payload);
+        // Database not migrated yet (no image_urls): keep the cover photo only.
+        if (["42703", "PGRST204"].includes(result.error?.code)) {
+          // eslint-disable-next-line no-unused-vars
+          const { image_urls, ...rest } = payload;
+          result = await write(rest);
+        }
         if (result.data) listing = mapListing(result.data);
       } else if (action.type === "delete") {
         result = await supabase
@@ -269,6 +280,24 @@ export default function AppProvider({ children }) {
           p_listing_id: action.id,
           p_archive: action.archive,
         });
+      } else if (action.type === "report") {
+        result = await supabase.rpc("report_content", {
+          p_reported_user_id: action.userId || null,
+          p_listing_id: action.listingId || null,
+          p_reason: action.reason,
+          p_details: action.details || null,
+        });
+      } else if (action.type === "block") {
+        result = await supabase.rpc("block_user", { p_user_id: action.userId });
+      } else if (action.type === "unblock") {
+        result = await supabase.rpc("unblock_user", {
+          p_user_id: action.userId,
+        });
+      } else if (action.type === "resolveReport") {
+        result = await supabase.rpc("resolve_report", {
+          p_report_id: action.id,
+          p_action: action.action,
+        });
       } else if (action.type === "profile") {
         const { name, university, campus, residence } = action.profile;
         result = await supabase
@@ -283,6 +312,7 @@ export default function AppProvider({ children }) {
       return {
         listing,
         reservationId: action.type === "reserve" ? result.data : undefined,
+        data: result.data,
       };
     } catch (e) {
       void refresh();

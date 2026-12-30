@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal, X, MapPin } from "lucide-react";
 import { useApp } from "../context/store";
 import { categories } from "../data/catalog";
-import { filterListings } from "../utils/marketplace";
+import { filterListings, withoutBlocked } from "../utils/marketplace";
 import { ProductGrid } from "../components/UI";
 
 export default function Browse() {
@@ -13,7 +13,7 @@ export default function Browse() {
     () => window.matchMedia("(min-width: 581px)").matches,
   );
   const filters = Object.fromEntries(params);
-  const items = filterListings(state.listings, {
+  const items = filterListings(withoutBlocked(state.listings, state.blocked), {
     ...filters,
     saved: filters.saved ? state.saved : "",
   });
