@@ -9,6 +9,10 @@ These updates add:
 - **Report and block**: students can report a listing or another student and
   block someone; admins get a reports queue on `/admin`.
 
+> **Status, 30 December 2026:** step 1 has been run on KostCycleV2. Do not run
+> it again. Email confirmation (steps 2 to 6) is **not** switched on; those
+> steps are only needed if the team decides to use it later.
+
 Do the steps **in this order**. Steps 1 to 5 are in the Supabase dashboard of
 the live project (KostCycleV2). Nothing changes for students until step 7.
 

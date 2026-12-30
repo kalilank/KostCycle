@@ -226,9 +226,8 @@ export default function Login() {
           </button>
         </form>
         <p className="small muted">
-          New accounts need a @{STUDENT_EMAIL_DOMAIN} address confirmed by
-          email. This proves inbox ownership only; student identity is not
-          otherwise verified.
+          New accounts need a @{STUDENT_EMAIL_DOMAIN} email address. We check the
+          address only; student identity is not otherwise verified.
         </p>
       </section>
     </div>
